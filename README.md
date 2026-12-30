@@ -1,6 +1,6 @@
 # 蜂蜜工坊 · Honey Studio
 
-《崩坏：星穹铁道》私服（昔涟启动器 / 三月七蜂蜜本地服务端）的本地配装编辑器，使用 `freesr-data.json` 存档格式，界面风格参考 Sparkle SRTools。
+《崩坏：星穹铁道》创作服（昔涟启动器 / 三月七蜂蜜本地服务端）的本地配装编辑器，使用 `freesr-data.json` 存档格式，界面风格参考 Sparkle SRTools。
 
 ## 功能
 
