@@ -1,0 +1,1208 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>蜂蜜工坊 · Honey Studio</title>
+    <link rel="icon" href="/assets/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/theme-simple.css" />
+  </head>
+  <body>
+    <div id="app" v-cloak>
+      <div class="bg-layer" aria-hidden="true"></div>
+      <div class="bg-vignette" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 44 44" fill="none">
+              <path d="M22 4.5 37 13v18L22 39.5 7 31V13z" stroke="currentColor" stroke-width="1.8" />
+              <path d="M22 11 31 16.5v11L22 33l-9-5.5v-11z" stroke="currentColor" stroke-width="1.2" opacity=".7" />
+              <path d="M22 17.2 26 19.6v5L22 27l-4-2.6v-5z" fill="currentColor" opacity=".8" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title">蜂蜜工坊 <span>HONEY STUDIO</span></div>
+          </div>
+        </div>
+
+        <section class="roster-bar" v-if="rosterIds.length" aria-label="角色列表">
+          <div class="roster-track" ref="rosterScroll" @wheel="onRosterWheel">
+            <button
+              v-for="item in rosterEntries"
+              :key="item.id"
+              type="button"
+              class="roster-item"
+              :class="{ active: String(ui.activeId) === item.id }"
+              :title="item.name + ' · Lv.' + item.entry.level"
+              @click="selectAvatar(item.id)"
+            >
+              <span class="roster-ring">
+                <app-img :src="item.icon" :fallback="item.fallback" :alt="item.name" loading="eager"></app-img>
+              </span>
+              <span class="roster-name">{{ item.name }}</span>
+              <span class="roster-level">Lv.{{ item.entry.level }}</span>
+            </button>
+            <button type="button" class="roster-add" title="添加 / 查找角色" aria-label="添加或查找角色" @click="openAddPicker">
+              <span class="ico" v-html="icons.plus"></span>
+            </button>
+          </div>
+        </section>
+        <div v-else class="roster-placeholder"></div>
+
+        <div class="topbar-actions">
+          <span class="catalog-chip" v-if="info.catalog_version">
+            <span class="dot"></span>{{ info.catalog_version.split('-')[0] }}
+          </span>
+          <span class="server-chip" :class="{ online: info.server_online }" :title="info.server_online ? '三月七蜂蜜服务端在线' : '没有连接到三月七蜂蜜服务端'">
+            <span class="dot"></span>{{ info.server_online ? '服务端在线' : '服务端未启动' }}
+          </span>
+          <button class="btn pill connect-button" :class="{ connected: connection.connected }" type="button" @click="openConnect">
+            <span class="ico" v-html="icons.link"></span>
+            <span>{{ connectButtonLabel }}</span>
+          </button>
+          <button class="icon-button round" type="button" title="导入配装" aria-label="导入配装" @click="openImportChooser">
+            <span class="ico" v-html="icons.upload"></span>
+          </button>
+          <button class="icon-button round" type="button" title="导出 freesr-data.json" aria-label="导出 freesr-data.json" @click="exportJson">
+            <span class="ico" v-html="icons.download"></span>
+          </button>
+          <button class="icon-button round" type="button" title="使用说明与关于" aria-label="使用说明与关于" @click="openHelp">
+            <span class="ico" v-html="icons.info"></span>
+          </button>
+        </div>
+      </header>
+
+      <div v-if="loadError" class="screen-state error-state">
+        <div class="state-mark"><span class="ico" v-html="icons.alert"></span></div>
+        <h2>资料加载失败</h2>
+        <p>{{ loadError }}</p>
+        <button class="btn primary" type="button" @click="loadAll">重新加载</button>
+      </div>
+      <div v-else-if="!ready" class="screen-state loading-state">
+        <div class="orbit-loader"><span></span><span></span><span></span></div>
+        <h2>正在展开星图…</h2>
+        <p>加载 4.8.51 角色、光锥与遗器资料</p>
+      </div>
+
+      <template v-else>
+        <main class="workspace" v-if="activeEntry">
+          <aside class="side-rail">
+            <nav class="side-nav" aria-label="角色编辑分区">
+              <button
+                v-for="tab in tabs"
+                :key="tab.id"
+                type="button"
+                class="side-link"
+                :class="{ active: ui.tab === tab.id }"
+                @click="setTab(tab.id)"
+              >
+                <span class="ico" v-html="icons[tab.icon]"></span>
+                <span>{{ tab.label }}</span>
+              </button>
+            </nav>
+
+            <div class="side-footer">
+              <button class="btn primary side-sync" type="button" title="同步到游戏" @click="openSyncModal">
+                <span class="ico" v-html="icons.cloud"></span><span>同步</span>
+              </button>
+              <div class="side-save" :class="{ dirty }" :title="'草稿 ' + formatSavedAt(savedAt)">
+                <span class="dot"></span>
+                {{ dirty ? '未同步' : connection.connected ? '已连接' : '草稿' }}
+                {{ formatSavedAt(savedAt) }}
+              </div>
+            </div>
+          </aside>
+
+          <section class="center-pane">
+            <!-- ───────────── Overview ───────────── -->
+            <div v-if="ui.tab === 'overview'" class="panel-stack">
+              <div class="panel-heading">
+                <div>
+                  <span class="eyebrow">CHARACTER / OVERVIEW</span>
+                  <h2>角色</h2>
+                </div>
+                <div class="heading-actions">
+                  <button class="btn ghost small" type="button" @click="removeActiveAvatar">移除角色</button>
+                  <button class="btn primary small" type="button" @click="oneClickMax">
+                    <span class="ico" v-html="icons.sparkles"></span>一键拉满
+                  </button>
+                </div>
+              </div>
+
+              <article class="character-hero" :style="{ '--el': activeElementColor }">
+                <div class="hero-halo"></div>
+                <div class="hero-art">
+                  <app-img
+                    :src="activeMeta && activeMeta.portrait"
+                    :fallback="activeMeta && activeMeta.icon"
+                    :alt="activeAvatarName"
+                    loading="eager"
+                  ></app-img>
+                </div>
+                <div class="hero-copy">
+                  <div class="hero-stars" :style="{ color: rarityColors[activeMeta.rarity] || '#f3c96b' }">
+                    {{ rarityStars(activeMeta.rarity) }}
+                  </div>
+                  <h1>{{ activeAvatarName }}</h1>
+                  <div class="hero-tags">
+                    <span class="hero-tag">
+                      <app-img :src="pathIcon(activeMeta.path)" :alt="activePathName"></app-img>{{ activePathName }}
+                    </span>
+                    <span class="hero-tag">
+                      <app-img :src="elementIcon(activeMeta.element)" :alt="activeElementName"></app-img>{{ activeElementName }}
+                    </span>
+                    <span class="hero-tag subtle">ID {{ activeMeta.id }}</span>
+                    <span class="hero-tag gold" v-if="enhancedActive">强化形态</span>
+                  </div>
+                  <div class="hero-progress">
+                    <span class="hero-level">Lv.<b>{{ activeEntry.level }}</b><i>/ 80</i></span>
+                    <span class="hero-progress-divider"></span>
+                    <span>{{ promoLabels[activeEntry.promotion] || ('晋阶 ' + activeEntry.promotion) }}</span>
+                    <span class="hero-progress-divider"></span>
+                    <span>星魂 {{ activeEntry.data.rank }} / 6</span>
+                  </div>
+                </div>
+                <div class="hero-watermark" aria-hidden="true">{{ activePathName }}</div>
+              </article>
+
+              <div class="overview-grid">
+                <section class="glass-panel">
+                  <div class="panel-title">
+                    <div>
+                      <span class="eyebrow">PROGRESSION</span>
+                      <h3>等级与晋阶</h3>
+                    </div>
+                    <button class="btn ghost small" type="button" @click="maxLevel">满级</button>
+                  </div>
+                  <div class="control-block">
+                    <div class="control-label"><span>等级</span><b>{{ activeEntry.level }} / 80</b></div>
+                    <input class="range" type="range" min="1" max="80" step="1" v-model.number="activeEntry.level" @change="clampActiveEntry" />
+                    <div class="range-scale"><span>1</span><span>20</span><span>40</span><span>60</span><span>80</span></div>
+                  </div>
+                  <div class="control-row">
+                    <label class="field grow">
+                      <span>晋阶</span>
+                      <select class="select" v-model.number="activeEntry.promotion" @change="clampActiveEntry">
+                        <option v-for="item in promotionOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+                      </select>
+                    </label>
+                    <label class="field tiny-number">
+                      <span>等级输入</span>
+                      <input class="input" type="number" min="1" max="80" v-model.number="activeEntry.level" @change="clampActiveEntry" />
+                    </label>
+                  </div>
+                  <div class="quick-strip">
+                    <button class="quick-action" type="button" @click="maxAllTraces">
+                      <span class="ico" v-html="icons.trace"></span>
+                      <span><b>行迹拉满</b><small>{{ traceGroupsView.reduce((sum, group) => sum + group.nodes.length, 0) }} 个节点</small></span>
+                    </button>
+                    <button class="quick-action" type="button" @click="setRank(6)">
+                      <span class="ico" v-html="icons.eidolon"></span>
+                      <span><b>星魂 6 阶</b><small>当前 {{ activeEntry.data.rank }} / 6</small></span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="glass-panel">
+                  <div class="panel-title">
+                    <div>
+                      <span class="eyebrow">LOADOUT</span>
+                      <h3>当前配装</h3>
+                    </div>
+                    <span class="badge" v-if="activeLightcone || activeRelics.length">{{ activeRelics.length }} / 6 遗器</span>
+                  </div>
+                  <button class="loadout-row" type="button" @click="setTab('lightcone')">
+                    <div class="loadout-art" v-if="activeLightconeMeta">
+                      <app-img :src="activeLightconeMeta.portrait" :alt="activeLightconeMeta.nameText"></app-img>
+                    </div>
+                    <div class="loadout-art placeholder" v-else>
+                      <span class="ico" v-html="icons.lightcone"></span>
+                    </div>
+                    <div class="loadout-copy">
+                      <small>光锥</small>
+                      <strong>{{ activeLightconeMeta ? activeLightconeMeta.nameText : '尚未装备光锥' }}</strong>
+                      <span v-if="activeLightconeMeta">Lv.{{ activeLightcone.level }} · 叠影 {{ activeLightcone.rank }} <i v-if="!activeLightconeMatches" class="warn-dot">命途不匹配</i></span>
+                      <span v-else>点击选择一把适合该命途的光锥</span>
+                    </div>
+                    <span class="ico arrow" v-html="icons.arrowRight"></span>
+                  </button>
+                  <button class="loadout-row" type="button" @click="setTab('relic')">
+                    <div class="relic-mini-grid">
+                      <span v-for="slot in outerSlots" :key="slot" class="relic-mini" :class="{ filled: !!activeRelicMap[slot] }">
+                        <app-img
+                          v-if="activeRelicMap[slot]"
+                          :src="relicPiece(activeRelicMap[slot]).icon"
+                          :fallback="setIconForRelic(activeRelicMap[slot])"
+                          alt=""
+                        ></app-img>
+                        <span v-else>{{ slotLabel(slot).charAt(0) }}</span>
+                      </span>
+                    </div>
+                    <div class="loadout-copy">
+                      <small>遗器</small>
+                      <strong v-if="activeSetBonusesView.length">{{ activeSetBonusesView[0].name }}<span v-if="activeSetBonusesView[0].count > 1"> ×{{ activeSetBonusesView[0].count }}</span></strong>
+                      <strong v-else>尚未形成套装</strong>
+                      <span>{{ activeRelics.length ? '点击查看六件遗器与词条' : '点击选择套装或单件遗器' }}</span>
+                    </div>
+                    <span class="ico arrow" v-html="icons.arrowRight"></span>
+                  </button>
+                  <div class="set-summary-inline" v-if="activeSetBonusesView.length">
+                    <div v-for="item in activeSetBonusesView" :key="item.setId" class="inline-set">
+                      <span class="set-chip"><app-img :src="item.icon" alt=""></app-img>{{ item.name }} ×{{ item.count }}</span>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+            </div>
+
+            <!-- ───────────── Light cone ───────────── -->
+            <div v-else-if="ui.tab === 'lightcone'" class="panel-stack">
+              <div class="panel-heading">
+                <div>
+                  <span class="eyebrow">LIGHT CONE</span>
+                  <h2>光锥</h2>
+                </div>
+                <div class="heading-actions">
+                  <button class="btn ghost small" type="button" @click="unequipLightcone" v-if="activeLightcone">卸下</button>
+                  <button class="btn primary small" type="button" @click="openLightconePicker">
+                    <span class="ico" v-html="icons.lightcone"></span>{{ activeLightcone ? '更换光锥' : '选择光锥' }}
+                  </button>
+                </div>
+              </div>
+
+              <template v-if="activeLightcone && activeLightconeMeta">
+                <div class="lightcone-layout">
+                  <div class="lightcone-showcase">
+                    <app-img :src="activeLightconeMeta.portrait" :alt="activeLightconeMeta.nameText" loading="eager"></app-img>
+                    <span class="showcase-stars" :style="{ color: rarityColors[activeLightconeMeta.rarity] }">{{ rarityStars(activeLightconeMeta.rarity) }}</span>
+                  </div>
+                  <div class="glass-panel lightcone-detail">
+                    <div class="lc-heading">
+                      <div>
+                        <h3>{{ activeLightconeMeta.nameText }}</h3>
+                        <span class="path-line">
+                          <app-img :src="pathIcon(activeLightconeMeta.path)" alt=""></app-img>{{ activeLightconeMeta.pathName }}
+                        </span>
+                      </div>
+                      <span class="badge" :class="{ warn: !activeLightconeMatches }">{{ activeLightconeMatches ? '命途匹配' : '命途不匹配' }}</span>
+                    </div>
+                    <div class="inline-warning" v-if="!activeLightconeMatches">
+                      <span class="ico" v-html="icons.alert"></span>
+                      该光锥的命途与角色不同，光锥技能不会生效；仅基础属性生效。
+                    </div>
+                    <div class="control-grid three">
+                      <div class="control-block">
+                        <div class="control-label"><span>等级</span><b>{{ activeLightcone.level }} / 80</b></div>
+                        <input class="range" type="range" min="1" max="80" step="1" v-model.number="activeLightcone.level" @change="clampLightcone" />
+                      </div>
+                      <label class="field">
+                        <span>晋阶</span>
+                        <select class="select" v-model.number="activeLightcone.promotion" @change="clampLightcone">
+                          <option v-for="n in activeLightconeMeta.maxPromotion + 1" :key="n" :value="n - 1">{{ promoLabels[n - 1] || ('晋阶 ' + (n - 1)) }}</option>
+                        </select>
+                      </label>
+                      <div class="control-block">
+                        <div class="control-label"><span>叠影</span><b>{{ activeLightcone.rank }} / {{ activeLightconeMeta.maxRank }}</b></div>
+                        <input class="range" type="range" min="1" :max="activeLightconeMeta.maxRank" step="1" v-model.number="activeLightcone.rank" @change="clampLightcone" />
+                      </div>
+                    </div>
+                    <div class="lc-skill">
+                      <div class="panel-title tight">
+                        <div><span class="eyebrow">PASSIVE</span><h3>光锥技能</h3></div>
+                        <span class="badge">叠影 {{ activeLightcone.rank }} 阶</span>
+                      </div>
+                      <p class="rich-text" v-html="lightconeDescHtml"></p>
+                      <div class="prop-chips" v-if="lightconeRankProps.length">
+                        <span v-for="prop in lightconeRankProps" :key="prop.label" class="prop-chip">
+                          <app-img :src="prop.icon" alt=""></app-img>{{ prop.label }} <b>+{{ prop.value }}</b>
+                        </span>
+                      </div>
+                    </div>
+                    <div class="panel-footer">
+                      <span class="muted">光锥满级、满叠影后，角色面板会立即更新。</span>
+                      <button class="btn primary small" type="button" @click="lightconeMax">满级满叠影</button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="empty-panel">
+                <div class="empty-panel-icon"><span class="ico" v-html="icons.lightcone"></span></div>
+                <h3>尚未装备光锥</h3>
+                <p>选择一把适合 {{ activeAvatarName }} 的光锥，调整等级、晋阶与叠影。</p>
+                <button class="btn primary" type="button" @click="openLightconePicker">选择光锥</button>
+              </div>
+            </div>
+
+            <!-- ───────────── Relics ───────────── -->
+            <div v-else-if="ui.tab === 'relic'" class="panel-stack">
+              <div class="panel-heading">
+                <div>
+                  <span class="eyebrow">RELICS / 6 PIECES</span>
+                  <h2>遗器</h2>
+                </div>
+                <div class="heading-actions">
+                  <button class="text-link danger" type="button" @click="clearActiveRelics" v-if="activeRelics.length">清空</button>
+                  <button class="btn primary small" type="button" @click="openQuickSets">
+                    <span class="ico" v-html="icons.sparkles"></span>快捷套装
+                  </button>
+                </div>
+              </div>
+
+              <div class="set-banner" v-if="activeSetBonusesView.length">
+                <div v-for="item in activeSetBonusesView" :key="item.setId" class="set-banner-item">
+                  <div class="set-banner-head">
+                    <span class="set-icon"><app-img :src="item.icon" alt=""></app-img></span>
+                    <div><strong>{{ item.name }}</strong><small>{{ item.count }} 件</small></div>
+                  </div>
+                  <div class="set-bonus-line" v-for="bonus in item.bonuses" :key="bonus.pieces">
+                    <b>{{ bonus.pieces }} 件套</b><span v-html="bonus.descHtml"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="relic-section" v-for="group in [{ label: '外圈 · 隧洞遗器', en: 'CAVERN RELICS', slots: outerSlots }, { label: '内圈 · 位面饰品', en: 'PLANAR ORNAMENTS', slots: innerSlots }]" :key="group.en">
+                <div class="section-label">
+                  <span class="eyebrow">{{ group.en }}</span>
+                  <h3>{{ group.label }}</h3>
+                </div>
+                <div class="relic-grid">
+                  <template v-for="slot in group.slots" :key="slot">
+                    <button
+                      v-if="activeRelicMap[slot]"
+                      type="button"
+                      class="relic-card"
+                      :class="'slot-' + slot.toLowerCase()"
+                      @click="openRelicEditor(slot)"
+                    >
+                      <span class="relic-card-aura"></span>
+                      <span class="slot-kicker">{{ slotLabel(slot) }}</span>
+                      <span class="relic-level">+{{ activeRelicMap[slot].level }}</span>
+                      <span class="relic-art">
+                        <app-img
+                          :src="relicPiece(activeRelicMap[slot]).icon"
+                          :fallback="setIconForRelic(activeRelicMap[slot])"
+                          :alt="relicPiece(activeRelicMap[slot]).nameText"
+                        ></app-img>
+                      </span>
+                      <span class="relic-card-name">{{ relicPiece(activeRelicMap[slot]).nameText }}</span>
+                      <span class="relic-card-set">{{ relicSetNameFor(activeRelicMap[slot]) }}</span>
+                      <span class="relic-main-line">
+                        <app-img :src="relicMainInfo(activeRelicMap[slot]).icon" alt=""></app-img>
+                        <span>{{ relicMainInfo(activeRelicMap[slot]).name }}</span>
+                        <b>{{ relicMainInfo(activeRelicMap[slot]).value }}</b>
+                      </span>
+                      <span class="relic-subs" v-if="relicSubList(activeRelicMap[slot]).length">
+                        <span v-for="(sub, subIndex) in relicSubList(activeRelicMap[slot])" :key="subIndex">
+                          {{ sub.name }} <b>+{{ sub.value }}</b>
+                        </span>
+                      </span>
+                      <span class="relic-subs empty" v-else>暂无副词条</span>
+                      <span class="card-edit-hint"><span class="ico" v-html="icons.edit"></span>编辑</span>
+                    </button>
+                    <button v-else type="button" class="relic-card empty-relic" @click="openRelicEditor(slot)">
+                      <span class="slot-kicker">{{ slotLabel(slot) }}</span>
+                      <span class="empty-relic-plus"><span class="ico" v-html="icons.plus"></span></span>
+                      <span class="empty-relic-label">选择遗器</span>
+                      <span class="empty-relic-hint">套装 / 主词条 / 副词条</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+
+              <div class="panel-note">
+                <span class="ico" v-html="icons.info"></span>
+                <span>同步时，三月七蜂蜜会用这里的六件遗器替换该角色现有的遗器库存；其他未写入编辑器的遗器会按服务端规则清空，请先拉取当前存档或自行导入完整配置。</span>
+              </div>
+            </div>
+
+            <!-- ───────────── Traces ───────────── -->
+            <div v-else-if="ui.tab === 'trace'" class="panel-stack">
+              <div class="panel-heading">
+                <div>
+                  <span class="eyebrow">TRACES</span>
+                  <h2>行迹</h2>
+                </div>
+                <button class="btn primary small" type="button" @click="maxAllTraces">
+                  <span class="ico" v-html="icons.sparkles"></span>行迹全满
+                </button>
+              </div>
+              <div class="panel-note top-note">
+                <span class="ico" v-html="icons.info"></span>
+                <span>等级 0 表示未点亮。修改后按同步按钮写回游戏；额外能力与属性加成的开关也会改变右侧面板数值。</span>
+              </div>
+
+              <template v-for="group in traceGroupsView" :key="group.label">
+                <section class="trace-group" v-if="!group.extra">
+                  <div class="section-label">
+                    <span class="eyebrow">TRACE</span>
+                    <h3>{{ group.label }}</h3>
+                  </div>
+                  <div class="trace-cards">
+                    <article class="trace-card" v-for="item in group.nodes" :key="item.id">
+                      <div class="trace-art">
+                        <app-img :src="item.icon" alt=""></app-img>
+                      </div>
+                      <div class="trace-content">
+                        <div class="trace-head">
+                          <h4 v-html="item.nameHtml"></h4>
+                          <span class="trace-level">{{ item.level }} <i>/ {{ item.maxLevel }}</i></span>
+                        </div>
+                        <p class="rich-text small" v-html="item.descHtml"></p>
+                        <div class="trace-range-row">
+                          <input
+                            class="range"
+                            type="range"
+                            min="0"
+                            :max="item.maxLevel"
+                            step="1"
+                            :value="item.level"
+                            @input="setTraceLevel(item, $event.target.value)"
+                          />
+                          <span class="trace-range-value">{{ item.level }}</span>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </section>
+                <section class="trace-group" v-else>
+                  <div class="section-label">
+                    <span class="eyebrow">BONUS</span>
+                    <h3>{{ group.label }}</h3>
+                  </div>
+                  <div class="trace-extra-grid">
+                    <article class="trace-extra" v-for="item in group.nodes" :key="item.id" :class="{ active: item.level > 0 }">
+                      <div class="trace-extra-icon">
+                        <app-img :src="item.icon" alt=""></app-img>
+                      </div>
+                      <div class="trace-extra-copy">
+                        <div class="trace-extra-head">
+                          <h4 v-html="item.nameHtml"></h4>
+                          <button
+                            v-if="item.maxLevel <= 1"
+                            type="button"
+                            class="trace-toggle"
+                            :class="{ on: item.level > 0 }"
+                            @click="setTraceLevel(item, item.level > 0 ? 0 : 1)"
+                          >
+                            {{ item.level > 0 ? '已点亮' : '未点亮' }}
+                          </button>
+                          <span v-else class="trace-level">{{ item.level }} <i>/ {{ item.maxLevel }}</i></span>
+                        </div>
+                        <p class="rich-text tiny" v-html="item.descHtml"></p>
+                        <input
+                          v-if="item.maxLevel > 1"
+                          class="range"
+                          type="range"
+                          min="0"
+                          :max="item.maxLevel"
+                          step="1"
+                          :value="item.level"
+                          @input="setTraceLevel(item, $event.target.value)"
+                        />
+                      </div>
+                    </article>
+                  </div>
+                </section>
+              </template>
+            </div>
+
+            <!-- ───────────── Eidolons ───────────── -->
+            <div v-else-if="ui.tab === 'eidolon'" class="panel-stack">
+              <div class="panel-heading">
+                <div>
+                  <span class="eyebrow">EIDOLONS</span>
+                  <h2>星魂</h2>
+                </div>
+                <span class="badge gold">当前 {{ activeEntry.data.rank }} / 6</span>
+              </div>
+              <div class="rank-pips" role="group" aria-label="星魂等级">
+                <button
+                  v-for="n in 7"
+                  :key="n"
+                  type="button"
+                  class="rank-pip"
+                  :class="{ active: n - 1 <= activeEntry.data.rank, current: n - 1 === activeEntry.data.rank }"
+                  @click="setRank(n - 1)"
+                >
+                  {{ n - 1 }}
+                </button>
+              </div>
+              <div class="eidolon-list">
+                <button
+                  v-for="rank in eidolons"
+                  :key="rank.rank"
+                  type="button"
+                  class="eidolon-card"
+                  :class="{ unlocked: rank.unlocked, current: rank.rank === activeEntry.data.rank }"
+                  @click="setRank(rank.rank)"
+                >
+                  <span class="eidolon-mark">
+                    <app-img :src="rank.icon" alt=""></app-img>
+                  </span>
+                  <span class="eidolon-copy">
+                    <small>EIDOLON {{ rank.rank }}</small>
+                    <strong v-html="rank.nameHtml"></strong>
+                    <span class="rich-text small" v-html="rank.descHtml"></span>
+                  </span>
+                  <span class="eidolon-state">
+                    <span class="ico" v-if="rank.unlocked" v-html="icons.check"></span>
+                    <span class="eidolon-lock" v-else>LOCKED</span>
+                  </span>
+                </button>
+              </div>
+              <div class="panel-note">
+                <span class="ico" v-html="icons.info"></span>
+                <span>点击星魂卡片会把角色激活到该阶，并同时包含前面的所有星魂。</span>
+              </div>
+            </div>
+
+            <div v-else class="empty-panel">
+              <h3>未知分区</h3>
+              <p>请从左侧导航重新选择。</p>
+              <button class="btn primary" type="button" @click="setTab('overview')">返回角色</button>
+            </div>
+          </section>
+
+          <aside class="stats-rail">
+            <div class="glass-panel stats-panel">
+              <div class="stats-head">
+                <span class="eyebrow">LIVE STATS</span>
+                <span class="live-pill"><i></i>实时计算</span>
+              </div>
+              <div class="stats-character">
+                <div>
+                  <small>{{ activePathName }} · {{ activeElementName }}</small>
+                  <h3>{{ activeAvatarName }}</h3>
+                </div>
+                <span class="stats-element">
+                  <app-img :src="elementIcon(activeMeta.element)" :alt="activeElementName"></app-img>
+                </span>
+              </div>
+              <div class="stats-stars" :style="{ color: rarityColors[activeMeta.rarity] || '#f3c96b' }">
+                {{ rarityStars(activeMeta.rarity) }}
+              </div>
+              <div class="stats-list">
+                <div class="stat-line" v-for="item in mainStatsView" :key="item.prop">
+                  <span class="stat-label"><app-img :src="item.icon" alt=""></app-img>{{ item.label }}</span>
+                  <strong>{{ item.display }}</strong>
+                </div>
+              </div>
+              <div class="stats-sub-divider"></div>
+              <div class="stat-extra-grid">
+                <div class="stat-extra" v-for="item in extraStatsView" :key="item.prop">
+                  <span class="stat-label"><app-img :src="item.icon" alt=""></app-img>{{ item.label }}</span>
+                  <strong>{{ item.display }}</strong>
+                </div>
+              </div>
+              <div class="stats-sub-divider"></div>
+              <div class="stats-section-title">
+                <span>套装效果</span>
+                <span class="tiny muted">{{ activeSetBonusesView.length ? activeSetBonusesView.length + ' 组' : '' }}</span>
+              </div>
+              <div class="stats-sets" v-if="activeSetBonusesView.length">
+                <div class="stats-set" v-for="item in activeSetBonusesView" :key="item.setId">
+                  <div class="stats-set-head">
+                    <app-img :src="item.icon" alt=""></app-img>
+                    <strong>{{ item.name }}</strong>
+                    <span>×{{ item.count }}</span>
+                  </div>
+                  <div class="stats-set-bonus" v-for="bonus in item.bonuses" :key="bonus.pieces">
+                    <b>{{ bonus.pieces }} 件套</b>
+                    <span v-html="bonus.descHtml"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="stats-empty" v-else>尚未激活二件套效果</div>
+              <div class="stats-foot">
+                仅根据当前编辑器配置计算，包含角色、光锥、遗器与行迹常驻属性。
+              </div>
+            </div>
+          </aside>
+        </main>
+
+        <main class="empty-wrap" v-else>
+          <section class="empty-card">
+            <div class="empty-mark"><span class="ico" v-html="icons.user"></span></div>
+            <h1>蜂蜜工坊</h1>
+            <p class="empty-lead">拉取游戏存档，或者导入 freesr-data.json 开始编辑角色。</p>
+            <div class="empty-actions">
+              <button class="btn primary large" type="button" @click="openConnect">
+                <span class="ico" v-html="icons.link"></span>连接并拉取存档
+              </button>
+              <button class="btn ghost large" type="button" @click="openImportChooser">
+                <span class="ico" v-html="icons.upload"></span>导入配装
+              </button>
+              <button class="btn ghost large" type="button" @click="openAddPicker">
+                <span class="ico" v-html="icons.plus"></span>从图鉴添加角色
+              </button>
+            </div>
+            <div class="empty-meta">
+              <span><i class="dot" :class="{ online: info.server_online }"></i>{{ info.server_online ? '服务端在线' : '服务端未启动' }}</span>
+              <span v-if="info.accounts && info.accounts.length">账号 UID {{ info.accounts[0].uid }} · {{ info.accounts[0].username || info.accounts[0].nickname }}</span>
+              <button class="text-link" type="button" v-if="info.ppSR_sample_available" @click="loadPpsrSample">载入 ppSR 示例配置</button>
+            </div>
+          </section>
+        </main>
+      </template>
+
+      <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onFileSelected" />
+
+      <!-- ═══════════ Import chooser modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'import'" @click.self="closeModal">
+        <section class="modal import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">IMPORT</span>
+              <h2 id="import-title">导入配装</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body">
+            <div class="import-choices">
+              <button class="import-choice" type="button" @click="closeModal(); triggerImport()">
+                <span class="import-choice-icon"><span class="ico" v-html="icons.file"></span></span>
+                <strong>freesr-data.json</strong>
+                <small>从本地 JSON 文件导入完整配装</small>
+              </button>
+              <button class="import-choice" type="button" @click="openUidImport()">
+                <span class="import-choice-icon"><span class="ico" v-html="icons.user"></span></span>
+                <strong>UID 导入</strong>
+                <small>输入正式服 UID，从角色展柜获取角色与配装</small>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ═══════════ UID import modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'uid'" @click.self="closeModal">
+        <section class="modal uid-modal" role="dialog" aria-modal="true" aria-labelledby="uid-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">UID IMPORT</span>
+              <h2 id="uid-title">UID 导入</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body uid-body">
+            <label class="uid-label" for="uid-import-input">HSR UID</label>
+            <div class="uid-search-row">
+              <input
+                id="uid-import-input"
+                class="input uid-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="输入正式服 UID"
+                v-model.trim="uidImport.uid"
+                @keyup.enter="fetchUidCharacters"
+              />
+              <button class="btn primary" type="button" :disabled="uidImport.loading" @click="fetchUidCharacters">
+                <span v-if="uidImport.loading" class="spinner small"></span>{{ uidImport.loading ? '获取中…' : '获取数据' }}
+              </button>
+            </div>
+            <p class="uid-hint">通过 MiHoMo 公开接口查询正式服角色展柜数据；需要玩家已开放角色展示，网络受限时请开启系统代理。</p>
+            <div class="uid-results">
+              <div v-if="uidImport.error" class="form-error uid-error">
+                <span class="ico" v-html="icons.alert"></span><span>{{ uidImport.error }}</span>
+              </div>
+              <template v-else-if="uidImport.characters.length">
+                <div class="uid-result-head">
+                  <span>{{ uidImport.player && uidImport.player.nickname ? uidImport.player.nickname : '玩家' }} · UID {{ uidImport.player && uidImport.player.uid ? uidImport.player.uid : uidImport.uid }} · {{ uidImport.characters.length }} 名角色</span>
+                  <div class="uid-tools">
+                    <button class="text-link" type="button" @click="selectAllUidCharacters">全选</button>
+                    <button class="text-link" type="button" @click="clearUidSelection">清空</button>
+                  </div>
+                </div>
+                <div class="uid-grid">
+                  <button
+                    v-for="character in uidImport.characters"
+                    :key="character.id"
+                    type="button"
+                    class="uid-card"
+                    :class="{ selected: !!uidImport.selected[String(character.id)] }"
+                    @click="toggleUidCharacter(character.id)"
+                  >
+                    <span class="uid-card-art">
+                      <app-img :src="uidCharacterArt(character)" :fallback="uidCharacterFallback(character)" :alt="character.name"></app-img>
+                      <span class="uid-check"><span class="ico" v-html="icons.check"></span></span>
+                    </span>
+                    <strong class="uid-name">{{ character.name }}</strong>
+                    <span class="uid-meta">E{{ character.rank }} · Lv.{{ character.level }}<template v-if="character.enhanced"> · 强化</template></span>
+                    <span class="uid-gear">
+                      <template v-if="character.freesr && character.freesr.lightcone">
+                        <span class="uid-lc" :title="uidLightconeName(character)"><app-img :src="uidLightconeIcon(character)" alt=""></app-img></span>
+                        <span class="uid-superimpose">S{{ character.freesr.lightcone.rank }}</span>
+                      </template>
+                      <span
+                        v-for="relic in (character.freesr && character.freesr.relics) || []"
+                        :key="relic.relic_id + '-' + relic.main_affix_id"
+                        class="uid-relic"
+                        :title="uidRelicName(relic)"
+                      >
+                        <app-img :src="uidRelicIcon(relic)" alt=""></app-img>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </template>
+              <div v-else class="uid-placeholder">
+                {{ uidImport.loading ? '正在获取角色数据…' : uidImport.loaded ? '没有找到可导入的角色。' : '输入 UID 并获取数据后，角色会显示在这里' }}
+              </div>
+            </div>
+          </div>
+          <footer class="modal-foot">
+            <span class="uid-selected-count">{{ uidSelectedCount }} 名已选</span>
+            <span class="grow"></span>
+            <button class="btn ghost" type="button" @click="backToImportChooser">返回</button>
+            <button class="btn primary" type="button" :disabled="!uidSelectedCount" @click="importSelectedUidCharacters">导入选中的角色</button>
+          </footer>
+        </section>
+      </div>
+
+      <!-- ═══════════ Connect modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'connect'" @click.self="closeModal">
+        <section class="modal connect-modal" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">CONNECT TO GAME</span>
+              <h2 id="connect-title">连接三月七蜂蜜</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal" :disabled="connectForm.busy">
+              <span class="ico" v-html="icons.x"></span>
+            </button>
+          </header>
+          <div class="modal-body">
+            <div class="server-banner" :class="{ online: info.server_online }">
+              <span class="ico" v-html="icons.server"></span>
+              <div>
+                <strong>{{ info.server_online ? '已检测到三月七蜂蜜服务端' : '三月七蜂蜜服务端还没有启动' }}</strong>
+                <p>{{ info.server_online ? '可以拉取当前存档；同步写入前请确认角色已在游戏里登录。' : '先用昔涟启动器启动本地端并进入游戏，再回来连接。' }}</p>
+              </div>
+              <span class="status-pill">{{ info.server_online ? 'ONLINE' : 'OFFLINE' }}</span>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                <span>服务地址</span>
+                <input class="input mono" type="url" v-model.trim="connectForm.url" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span>UID（账号编号）</span>
+                <input class="input mono" inputmode="numeric" v-model.trim="connectForm.uid" placeholder="例如 10001" autocomplete="off" />
+              </label>
+              <label class="field full">
+                <span>游戏账号密码</span>
+                <input class="input" type="password" v-model="connectForm.password" placeholder="不是昔涟启动器的密码" autocomplete="current-password" @keyup.enter="submitConnect('pull')" />
+              </label>
+            </div>
+            <div class="account-hints" v-if="info.accounts && info.accounts.length">
+              <span class="hint-label">检测到的账号</span>
+              <button v-for="account in info.accounts" :key="account.uid" type="button" class="hint-chip" @click="useAccountHint(account)">
+                UID {{ account.uid }}<i>·</i>{{ account.username || account.nickname || '未命名' }}<i>Lv.{{ account.level }}</i>
+              </button>
+            </div>
+            <p class="form-hint">
+              <span class="ico" v-html="icons.info"></span>
+              密码只发送给本机服务端用于账号验证，并保存在当前浏览器会话中；关闭浏览器后会清除。
+              如果已导入自己的 freesr-data.json，请用「仅验证账号」保留当前配置。
+            </p>
+            <div v-if="connectForm.error" class="form-error">
+              <span class="ico" v-html="icons.alert"></span><span>{{ connectForm.error }}</span>
+            </div>
+            <div class="modal-actions">
+              <button class="btn ghost" type="button" @click="closeModal" :disabled="connectForm.busy">取消</button>
+              <button class="btn ghost" type="button" @click="submitConnect('verify')" :disabled="connectForm.busy" title="验证账号，但不覆盖编辑器里的当前配置">仅验证账号</button>
+              <button class="btn primary" type="button" @click="submitConnect('pull')" :disabled="connectForm.busy">
+                <span v-if="connectForm.busy" class="spinner small"></span>{{ connectForm.busy ? '正在连接…' : '连接并拉取存档' }}
+              </button>
+            </div>
+            <div class="modal-subactions">
+              <button class="text-link" type="button" @click="refreshInfo()">重新检测服务端</button>
+              <button class="text-link danger" type="button" v-if="connection.connected" @click="disconnect">断开已保存的账号</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ═══════════ Add avatar modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'add'" @click.self="closeModal">
+        <section class="modal picker-modal" role="dialog" aria-modal="true" aria-labelledby="add-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">CHARACTER ARCHIVE</span>
+              <h2 id="add-title">添加角色</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body">
+            <p class="form-hint compact top picker-hint">
+              <span class="ico" v-html="icons.info"></span>点击未添加的角色即可加入配装；点击「已添加」的角色会直接切换过去。也可以在这里搜索并快速找到已有角色。
+            </p>
+            <div class="picker-search">
+              <span class="ico" v-html="icons.search"></span>
+              <input class="input" type="search" v-model.trim="addPicker.search" placeholder="搜索角色名 / UID / 命途 / 属性" autocomplete="off" />
+              <span class="picker-count">{{ filteredAddAvatars.length }} 位</span>
+            </div>
+            <div class="filter-row">
+              <div class="filter-scroll">
+                <button v-for="item in catalog.elementList" :key="item[0]" type="button" class="filter-chip" :class="{ active: addPicker.element === item[0] }" @click="addPicker.element = item[0]">{{ item[1] }}</button>
+              </div>
+            </div>
+            <div class="filter-row">
+              <div class="filter-scroll">
+                <button v-for="item in catalog.pathList" :key="item[0]" type="button" class="filter-chip" :class="{ active: addPicker.path === item[0] }" @click="addPicker.path = item[0]">{{ item[1] }}</button>
+              </div>
+            </div>
+            <div class="picker-grid avatar-grid">
+              <button
+                v-for="avatar in filteredAddAvatars"
+                :key="avatar.id"
+                type="button"
+                class="pick-avatar"
+                :class="{ added: !!db.avatars[String(avatar.id)], selected: String(ui.activeId) === String(avatar.id) }"
+                @click="addFromPicker(avatar)"
+              >
+                <span class="pick-portrait">
+                  <app-img :src="avatar.icon" :fallback="avatar.icon" :alt="avatar.nameText"></app-img>
+                </span>
+                <span class="pick-stars" :style="{ color: rarityColors[avatar.rarity] }">{{ rarityStars(avatar.rarity) }}</span>
+                <strong>{{ avatar.nameText }}</strong>
+                <span class="pick-meta"><i>{{ avatar.pathName }}</i><i>{{ avatar.elementName }}</i></span>
+                <span class="pick-added" v-if="db.avatars[String(avatar.id)]">已添加</span>
+              </button>
+            </div>
+            <div class="picker-empty" v-if="!filteredAddAvatars.length">没有符合条件的角色，换个关键词试试。</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ═══════════ Lightcone picker modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'lightcone'" @click.self="closeModal">
+        <section class="modal picker-modal" role="dialog" aria-modal="true" aria-labelledby="lc-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">LIGHT CONE ARCHIVE</span>
+              <h2 id="lc-title">选择光锥</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body">
+            <div class="picker-toolbar">
+              <div class="picker-search">
+                <span class="ico" v-html="icons.search"></span>
+                <input class="input" type="search" v-model.trim="lcPicker.search" placeholder="搜索光锥名或编号" autocomplete="off" />
+                <span class="picker-count">{{ filteredLightcones.length }} 把</span>
+              </div>
+              <select class="select" v-model="lcPicker.path">
+                <option v-for="item in catalog.pathList" :key="item[0]" :value="item[0]">{{ item[1] }}</option>
+              </select>
+              <select class="select rarity-select" v-model="lcPicker.rarity">
+                <option value="全部">全部星级</option>
+                <option value="5">★★★★★</option>
+                <option value="4">★★★★</option>
+                <option value="3">★★★</option>
+              </select>
+            </div>
+            <p class="form-hint compact" v-if="lcPicker.path === (activeMeta && activeMeta.path)">
+              <span class="ico" v-html="icons.info"></span>默认只显示与 {{ activeAvatarName }} 命途一致的光锥。需要其他命途时，把筛选项改为「全部命途」。
+            </p>
+            <div class="picker-grid lc-grid">
+              <button
+                v-for="lc in filteredLightcones"
+                :key="lc.id"
+                type="button"
+                class="pick-lightcone"
+                :class="{ current: activeLightcone && Number(activeLightcone.item_id) === Number(lc.id) }"
+                @click="selectLightcone(lc)"
+              >
+                <span class="pick-lc-art">
+                  <app-img :src="lc.portrait" :alt="lc.nameText"></app-img>
+                </span>
+                <span class="pick-stars" :style="{ color: rarityColors[lc.rarity] }">{{ rarityStars(lc.rarity) }}</span>
+                <strong>{{ lc.nameText }}</strong>
+                <span class="pick-meta"><i>{{ lc.pathName }}</i><i v-if="activeMeta && lc.path !== activeMeta.path" class="mismatch">异命途</i></span>
+                <span class="pick-current" v-if="activeLightcone && Number(activeLightcone.item_id) === Number(lc.id)">当前装备</span>
+              </button>
+            </div>
+            <div class="picker-empty" v-if="!filteredLightcones.length">没有符合条件的光锥。</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ═══════════ Relic editor modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'relic' && relicDraft" @click.self="closeModal">
+        <section class="modal relic-modal" role="dialog" aria-modal="true" aria-labelledby="relic-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">{{ slotLabel(relicDraft.__slot) }} · RELIC EDITOR</span>
+              <h2 id="relic-title">{{ draftPiece ? draftPiece.nameText : '选择遗器' }}</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body relic-modal-body">
+            <aside class="relic-preview" :style="{ '--el': activeElementColor }">
+              <span class="preview-slot">{{ slotLabel(relicDraft.__slot) }}</span>
+              <div class="preview-art">
+                <app-img v-if="draftPiece" :src="draftPiece.icon" :fallback="setIconForRelic(relicDraft)" :alt="draftPiece.nameText"></app-img>
+                <span v-else class="ico" v-html="icons.relic"></span>
+              </div>
+              <template v-if="draftPiece">
+                <span class="preview-stars" :style="{ color: rarityColors[draftPiece.rarity] }">{{ rarityStars(draftPiece.rarity) }}</span>
+                <h3>{{ draftPiece.nameText }}</h3>
+                <p>{{ relicSetNameFor(relicDraft) }}</p>
+                <div class="preview-main">
+                  <span>{{ mainPreview().name }}</span><b>{{ mainPreview().value }}</b>
+                </div>
+                <div class="preview-level">+{{ core.clamp(relicDraft.level, 0, draftPiece.max_level, 0) }}<small>/ {{ draftPiece.max_level }}</small></div>
+              </template>
+              <p v-else class="preview-empty-hint">先在右侧选择一个套装，<br />即可开始编辑等级与词条。</p>
+              <span class="preview-watermark">{{ slotLabel(relicDraft.__slot) }}</span>
+            </aside>
+
+            <div class="relic-form">
+              <label class="field">
+                <span>所属套装</span>
+                <select class="select" :value="relicDraft.__setId || ''" @change="onRelicSetChange($event.target.value)">
+                  <option value="">选择套装…</option>
+                  <option v-for="set in draftSetOptions" :key="set.id" :value="String(set.id)">{{ set.nameText }}</option>
+                </select>
+              </label>
+
+              <template v-if="draftPiece">
+                <div class="form-section-divider"><span>强化与主词条</span></div>
+                <div class="control-row">
+                  <div class="control-block grow">
+                    <div class="control-label"><span>遗器等级</span><b>+{{ relicDraft.level }} / {{ draftPiece.max_level }}</b></div>
+                    <input class="range" type="range" min="0" :max="draftPiece.max_level" step="1" v-model.number="relicDraft.level" @change="clampRelicDraft" />
+                  </div>
+                  <label class="field tiny-number">
+                    <span>等级输入</span>
+                    <input class="input" type="number" min="0" :max="draftPiece.max_level" v-model.number="relicDraft.level" @change="clampRelicDraft" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>主词条</span>
+                  <select class="select" v-model.number="relicDraft.main_affix_id">
+                    <option v-for="item in mainStatOptionsForDraft()" :key="item.id" :value="item.id">{{ item.label }}</option>
+                  </select>
+                </label>
+
+                <div class="form-section-divider"><span>副词条</span><small>{{ relicDraft.sub_affixes.length }} / 4</small></div>
+                <div class="sub-editor">
+                  <div class="sub-editor-head">
+                    <span>属性</span><span>强化次数</span><span>档位</span><span>数值</span><span></span>
+                  </div>
+                  <div class="sub-editor-row" v-for="(row, index) in relicDraft.sub_affixes" :key="index">
+                    <select class="select" v-model.number="row.sub_affix_id">
+                      <option v-for="option in subAffixOptionsForRow(index)" :key="option.id" :value="option.id">{{ option.label }}</option>
+                    </select>
+                    <select class="select compact-select" v-model.number="row.count">
+                      <option v-for="n in 6" :key="n" :value="n">{{ n }} 次</option>
+                    </select>
+                    <select class="select compact-select" v-model.number="row.step">
+                      <option v-for="n in 6" :key="n - 1" :value="n - 1">{{ n - 1 }} 档</option>
+                    </select>
+                    <span class="sub-editor-value">{{ subRowPreview(row).value }}</span>
+                    <button class="icon-button tiny" type="button" aria-label="删除副词条" @click="removeSubAffix(index)">
+                      <span class="ico" v-html="icons.x"></span>
+                    </button>
+                  </div>
+                  <div class="sub-editor-empty" v-if="!relicDraft.sub_affixes.length">
+                    还没有副词条。可以手动添加，或者保持空着。
+                  </div>
+                  <button class="btn ghost small add-sub-button" type="button" @click="addSubAffix" :disabled="relicDraft.sub_affixes.length >= 4">
+                    <span class="ico" v-html="icons.plus"></span>添加副词条
+                  </button>
+                </div>
+                <p class="form-hint compact">
+                  <span class="ico" v-html="icons.info"></span>副词条「强化次数」通常为 1–6；「档位」为 0–5。数值预览由基础值 × 强化次数 + 档位加成计算。
+                </p>
+              </template>
+              <div v-else class="relic-set-placeholder">
+                <span class="ico" v-html="icons.relic"></span>
+                <p>选择套装后，将自动使用该套装在当前部位的最佳品质遗器 ID。</p>
+              </div>
+            </div>
+          </div>
+          <footer class="modal-foot">
+            <button class="text-link danger" type="button" v-if="draftExisting" @click="removeRelicFromDraft">卸下这件遗器</button>
+            <span class="grow"></span>
+            <button class="btn ghost" type="button" @click="closeModal">取消</button>
+            <button class="btn primary" type="button" @click="saveRelicEditor" :disabled="!draftPiece">保存遗器</button>
+          </footer>
+        </section>
+      </div>
+
+      <!-- ═══════════ Quick relic sets modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'quickRelic'" @click.self="closeModal">
+        <section class="modal quick-modal" role="dialog" aria-modal="true" aria-labelledby="quick-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">QUICK LOADOUT</span>
+              <h2 id="quick-title">快捷更换遗器套装</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body">
+            <p class="form-hint top">
+              <span class="ico" v-html="icons.info"></span>
+              只替换所选套装对应的部位；选择「保持不变」的部位不会被改动。没有现成遗器时，主词条会按常用配装自动填入，副词条留空，之后可逐件微调。
+            </p>
+            <div class="form-grid">
+              <label class="field">
+                <span>外圈 · 隧洞遗器（4 件）</span>
+                <select class="select" v-model="quick.outerSet">
+                  <option value="">保持不变</option>
+                  <option v-for="set in catalog.outerSets" :key="set.id" :value="String(set.id)">{{ set.nameText }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>内圈 · 位面饰品（2 件）</span>
+                <select class="select" v-model="quick.innerSet">
+                  <option value="">保持不变</option>
+                  <option v-for="set in catalog.innerSets" :key="set.id" :value="String(set.id)">{{ set.nameText }}</option>
+                </select>
+              </label>
+              <div class="field full">
+                <div class="control-label"><span>新遗器等级</span><b>+{{ quick.level }} / 15</b></div>
+                <input class="range" type="range" min="0" max="15" step="1" v-model.number="quick.level" />
+              </div>
+            </div>
+            <label class="check-line">
+              <input type="checkbox" v-model="quick.keepSubs" />
+              <span>保留该部位原有的主词条与副词条（如果不适合新套装，会自动换成合适的默认主词条）</span>
+            </label>
+            <div v-if="quick.error" class="form-error">
+              <span class="ico" v-html="icons.alert"></span><span>{{ quick.error }}</span>
+            </div>
+            <div class="quick-preview">
+              <div><small>外圈</small><strong>{{ quick.outerSet ? (catalog.outerSets.find(set => String(set.id) === String(quick.outerSet)) || {}).nameText : '保持不变' }}</strong></div>
+              <span class="ico" v-html="icons.arrowRight"></span>
+              <div><small>内圈</small><strong>{{ quick.innerSet ? (catalog.innerSets.find(set => String(set.id) === String(quick.innerSet)) || {}).nameText : '保持不变' }}</strong></div>
+              <span class="ico" v-html="icons.arrowRight"></span>
+              <div><small>等级</small><strong>+{{ quick.level }}</strong></div>
+            </div>
+          </div>
+          <footer class="modal-foot">
+            <span class="grow"></span>
+            <button class="btn ghost" type="button" @click="closeModal">取消</button>
+            <button class="btn primary" type="button" @click="applyQuickSets">应用套装</button>
+          </footer>
+        </section>
+      </div>
+
+      <!-- ═══════════ Sync modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'sync'" @click.self="closeModal">
+        <section class="modal sync-modal" role="dialog" aria-modal="true" aria-labelledby="sync-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">WRITE TO GAME</span>
+              <h2 id="sync-title">同步到三月七蜂蜜</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal" :disabled="sync.busy"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body">
+            <div class="sync-account">
+              <span class="server-dot"><i class="dot" :class="{ online: info.server_online }"></i></span>
+              <div><small>同步目标</small><strong>UID {{ connection.uid }} · {{ info.march7th_url }}</strong></div>
+            </div>
+            <div class="sync-counts">
+              <div><strong>{{ syncCounts.avatars }}</strong><span>名角色</span></div>
+              <div><strong>{{ syncCounts.relics }}</strong><span>件遗器</span></div>
+              <div><strong>{{ syncCounts.lightcones }}</strong><span>把光锥</span></div>
+            </div>
+            <div class="danger-box">
+              <span class="ico" v-html="icons.alert"></span>
+              <div>
+                <strong>这是覆盖式写入，请先确认已拉取当前存档</strong>
+                <p>角色等级、晋阶、星魂与行迹会被当前编辑器中的数值替换。三月七蜂蜜会先清空全部遗器与光锥库存，再按编辑器数据重建；没有出现在当前编辑器里的角色本身会保留，但它们的装备不会保留。</p>
+              </div>
+            </div>
+            <p class="form-hint top">
+              <span class="ico" v-html="icons.info"></span>
+              游戏内必须已登录对应角色。写入成功后，重新登录或重新进入战斗可使新属性生效。同步成功后会把游戏当前数据回写到本地 freesr-data.json（旧文件保留为 .bak）。同步时间较长时请保持页面和游戏都开着。
+            </p>
+            <label class="check-line danger-check" v-if="syncCounts.relics + syncCounts.lightcones === 0">
+              <input type="checkbox" v-model="sync.allowEmpty" />
+              <span>我确认当前配置里没有任何遗器或光锥，仍要同步（将清空游戏内全部装备）</span>
+            </label>
+            <div v-if="sync.error" class="form-error">
+              <span class="ico" v-html="icons.alert"></span><span>{{ sync.error }}</span>
+            </div>
+          </div>
+          <footer class="modal-foot">
+            <button class="btn ghost" type="button" @click="closeModal" :disabled="sync.busy">再检查一下</button>
+            <button class="btn primary" type="button" @click="confirmSync" :disabled="sync.busy">
+              <span v-if="sync.busy" class="spinner small"></span>{{ sync.busy ? '正在写入…' : '确认同步' }}
+            </button>
+          </footer>
+        </section>
+      </div>
+
+      <!-- ═══════════ Help modal ═══════════ -->
+      <div class="modal-backdrop" v-if="ui.modal === 'help'" @click.self="closeModal">
+        <section class="modal help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">FIELD GUIDE</span>
+              <h2 id="help-title">使用说明</h2>
+            </div>
+            <button class="icon-button round" type="button" aria-label="关闭" @click="closeModal"><span class="ico" v-html="icons.x"></span></button>
+          </header>
+          <div class="modal-body help-body">
+            <div class="help-section">
+              <h3>怎么用</h3>
+              <ol>
+                <li>先启动三月七蜂蜜（昔涟启动器的本地端测试服），并在游戏里登录角色。</li>
+                <li>点顶部「连接游戏」，输入 UID 和游戏账号密码，选择「连接并拉取存档」。</li>
+                <li>在左侧「角色 / 行迹 / 星魂 / 遗器 / 光锥」中修改；右侧面板实时显示属性。</li>
+                <li>点左下角「同步到游戏」，确认覆盖后写入；写入完成后会重新拉取一次存档。</li>
+              </ol>
+            </div>
+            <div class="help-section">
+              <h3>离线 JSON 与仅验证账号</h3>
+              <p>「导入 JSON」可打开任何 freesr-data.json；编辑后点「同步到游戏」时，若尚未连接账号，请先在连接窗口选择「仅验证账号」，这样不会覆盖你导入的配置。导出按钮可以随时保存一份配置备份。</p>
+              <p>「连接并拉取存档」和同步成功时，编辑器会把游戏当前数据回写到本地 freesr-data.json（位于蜂蜜工坊目录，覆盖前保留 <code>freesr-data.json.bak</code>）；「仅验证账号」不会改动它。</p>
+            </div>
+            <div class="help-section">
+              <h3>UID 导入</h3>
+              <p>点击顶栏「导入配装」→「UID 导入」，输入正式服 UID 后获取该玩家公开展示的角色。勾选需要的角色并点「导入选中的角色」，会把角色等级、星魂、行迹、光锥与遗器合并进当前配置；已存在的同 ID 角色会被替换，其余角色保持不动。</p>
+              <p>数据来自 MiHoMo 公开角色展柜接口（api.mihomo.me），需要该玩家开放角色展柜；若网络需要代理，请确保系统代理已开启。</p>
+            </div>
+            <div class="help-section">
+              <h3>关于数据与安全</h3>
+              <p>角色、光锥、遗器、图标与文本使用 SRTools 的 4.8.51 资料镜像（当前版本以页面右上角为准），界面灵感来自 SRTools；数据仅用于本机私服自定义。</p>
+              <p>账号密码只发送给本机服务（127.0.0.1:21000）验证，并保存在当前浏览器会话中。工具本身只监听 127.0.0.1，不会上传配置。</p>
+            </div>
+            <div class="help-section">
+              <h3>同步前请注意</h3>
+              <p>同步会清空并重建遗器与光锥库存，所以第一次使用前先拉取当前存档；如果只想改一两名角色，拉取后再在其基础上修改，可以保留其他角色与装备。</p>
+            </div>
+            <div class="help-credits">
+              <span>Honey Studio · for March7thHoney</span>
+              <span>资料 {{ info.catalog_version }}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="toast-stack" aria-live="polite">
+        <div v-for="toast in ui.toasts" :key="toast.id" class="toast" :class="toast.type">
+          <span class="toast-mark"></span>
+          <span>{{ toast.message }}</span>
+          <button class="toast-close" type="button" aria-label="关闭提示" @click="removeToast(toast.id)">
+            <span class="ico" v-html="icons.x"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/vendor/vue.global.prod.js"></script>
+    <script src="/core.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.cache/
+
+# Local machine config and personal save data
+server/config.json
+server/freesr-data.json
+server/freesr-data.json.bak
+ppSR参考网址.txt
