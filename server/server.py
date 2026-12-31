@@ -141,6 +141,8 @@ def server_is_online(base_url: str) -> bool:
 
 
 FREESR_WRITE_LOCK = threading.Lock()
+EX_RANK_STATE_LOCK = threading.Lock()
+EX_RANK_STATE_PATH = ROOT / ".cache" / "ex-rank-state.json"
 
 
 def freesr_json_path() -> Path:
@@ -695,18 +697,26 @@ def friendly_error(message: str, status: int) -> str:
     return msg
 
 
-def post_upstream(url: str, payload: dict[str, Any], timeout: float = 25.0) -> tuple[int, str, str]:
+def post_upstream(
+    url: str,
+    payload: dict[str, Any],
+    timeout: float = 25.0,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
     """POST JSON to the game server. Returns (status, body text, content type)."""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request_headers = {
+        "Content-Type": "application/json; charset=utf-8",
+        "Accept": "application/json, text/plain",
+        "User-Agent": "HoneyStudio/1.0",
+    }
+    if headers:
+        request_headers.update(headers)
     request = urllib.request.Request(
         url,
         data=data,
         method="POST",
-        headers={
-            "Content-Type": "application/json; charset=utf-8",
-            "Accept": "application/json, text/plain",
-            "User-Agent": "HoneyStudio/1.0",
-        },
+        headers=request_headers,
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -716,6 +726,362 @@ def post_upstream(url: str, payload: dict[str, Any], timeout: float = 25.0) -> t
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as exc:
         reason = getattr(exc, "reason", exc)
         raise ConnectionError(str(reason)) from exc
+
+
+def ex_rank_definitions() -> dict[str, list[int]]:
+    """Known 奇缘星魂 (EX rank) ids per avatar, keyed by path avatar id."""
+    result: dict[str, list[int]] = {}
+    try:
+        raw = json.loads((DATA_ROOT / "ex-ranks.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return result
+    if not isinstance(raw, dict):
+        return result
+    for avatar_id, items in raw.items():
+        if not isinstance(items, list):
+            continue
+        ids: list[int] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                rank_id = int(item.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if rank_id > 0 and rank_id not in ids:
+                ids.append(rank_id)
+        if ids:
+            result[str(avatar_id)] = ids
+    return result
+
+
+def march7th_db_path() -> Path:
+    return Path(str(CONFIG.get("march7th_server_dir") or "")) / "Config" / "Database" / "March7thHoney.db"
+
+
+def decode_ex_rank_blob(blob: Any) -> dict[int, list[int]] | None:
+    """Decode March7thHoney's MemoryPack Dictionary<int, List<int>> ExRankIds blob."""
+    if blob is None:
+        return {}
+    if isinstance(blob, memoryview):
+        blob = blob.tobytes()
+    if not isinstance(blob, (bytes, bytearray)):
+        return None
+    raw = bytes(blob)
+    if not raw:
+        return {}
+    if len(raw) < 4:
+        return None
+    count = int.from_bytes(raw[0:4], "little", signed=True)
+    if count < 0 or count > 10000:
+        return None
+    offset = 4
+    result: dict[int, list[int]] = {}
+    for _ in range(count):
+        if offset + 4 > len(raw):
+            return None
+        avatar_id = int.from_bytes(raw[offset:offset + 4], "little", signed=True)
+        offset += 4
+        if offset + 4 > len(raw):
+            return None
+        size = int.from_bytes(raw[offset:offset + 4], "little", signed=True)
+        offset += 4
+        if size < 0 or size > 1000 or offset + size * 4 > len(raw):
+            return None
+        values = [
+            int.from_bytes(raw[offset + index * 4:offset + index * 4 + 4], "little", signed=True)
+            for index in range(size)
+        ]
+        offset += size * 4
+        result[avatar_id] = values
+    if offset != len(raw):
+        return None
+    return result
+
+
+def read_ex_ranks_from_db(uid: int) -> dict[int, list[int]] | None:
+    """Return {base_avatar_id: [ex_rank_id, ...]} from the game database, when readable."""
+    db_path = march7th_db_path()
+    if not db_path.exists():
+        return None
+    con = None
+    try:
+        con = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=1.5)
+        cur = con.cursor()
+        cur.execute("SELECT ExRankIds FROM Avatar WHERE Uid = ?", (int(uid),))
+        row = cur.fetchone()
+        if row is None:
+            return {}
+        return decode_ex_rank_blob(row[0])
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    finally:
+        if con is not None:
+            con.close()
+
+
+def _read_ex_state_file_unlocked() -> dict[str, Any]:
+    try:
+        raw = json.loads(EX_RANK_STATE_PATH.read_text(encoding="utf-8-sig"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _clean_ex_map(raw_map: dict[str, Any], definitions: dict[str, list[int]]) -> dict[str, list[int]]:
+    cleaned: dict[str, list[int]] = {}
+    for avatar_id, allowed_ids in definitions.items():
+        raw_values = raw_map.get(avatar_id, [])
+        if not isinstance(raw_values, (list, tuple)):
+            raw_values = []
+        allowed = set(allowed_ids)
+        values: list[int] = []
+        for value in raw_values:
+            try:
+                rank_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if rank_id in allowed and rank_id not in values:
+                values.append(rank_id)
+        cleaned[avatar_id] = values
+    return cleaned
+
+
+def resolve_ex_rank_state(uid: str | int) -> tuple[dict[str, list[int]], bool]:
+    """Resolve EX rank state from the game DB, falling back to a freshly synced sidecar.
+
+    The sidecar is written immediately after HoneyStudio applies commands, because the
+    game server persists its in-memory AvatarData to SQLite asynchronously.
+    """
+    definitions = ex_rank_definitions()
+    if not definitions:
+        return {}, False
+
+    db_map = read_ex_ranks_from_db(int(uid))
+    db_path = march7th_db_path()
+    try:
+        db_mtime = db_path.stat().st_mtime if db_map is not None and db_path.exists() else 0.0
+    except OSError:
+        db_mtime = 0.0
+
+    entry: dict[str, Any] | None = None
+    with EX_RANK_STATE_LOCK:
+        raw_file = _read_ex_state_file_unlocked()
+    candidate = raw_file.get(str(uid))
+    if isinstance(candidate, dict):
+        entry = candidate
+    side_avatars = entry.get("avatars") if isinstance(entry, dict) else None
+    try:
+        side_time = float(entry.get("updated") or 0) if isinstance(entry, dict) else 0.0
+    except (TypeError, ValueError):
+        side_time = 0.0
+
+    if isinstance(side_avatars, dict) and (db_map is None or side_time > db_mtime):
+        return _clean_ex_map(side_avatars, definitions), True
+    if db_map is not None:
+        return _clean_ex_map({str(key): value for key, value in db_map.items()}, definitions), True
+    if isinstance(side_avatars, dict):
+        return _clean_ex_map(side_avatars, definitions), True
+    return {avatar_id: [] for avatar_id in definitions}, False
+
+
+def inject_ex_rank_state(data: dict[str, Any], uid: str | int) -> bool:
+    """Add/clear data.ex_rank_id_list on exported avatars using known game state."""
+    avatars = data.get("avatars")
+    if not isinstance(avatars, dict):
+        return False
+    state, authoritative = resolve_ex_rank_state(uid)
+    if not authoritative:
+        return False
+    changed = False
+    for avatar_id, rank_ids in state.items():
+        entry = avatars.get(avatar_id)
+        if not isinstance(entry, dict):
+            continue
+        avatar_data = entry.get("data")
+        if not isinstance(avatar_data, dict):
+            if not rank_ids:
+                continue
+            avatar_data = {}
+            entry["data"] = avatar_data
+        desired = [int(value) for value in rank_ids]
+        if desired:
+            if avatar_data.get("ex_rank_id_list") != desired:
+                avatar_data["ex_rank_id_list"] = desired
+                changed = True
+        elif "ex_rank_id_list" in avatar_data:
+            del avatar_data["ex_rank_id_list"]
+            changed = True
+    return changed
+
+
+def save_ex_rank_sidecar(uid: str | int, updates: dict[str, list[int]]) -> None:
+    if not updates:
+        return
+    with EX_RANK_STATE_LOCK:
+        raw = _read_ex_state_file_unlocked()
+        entry = raw.get(str(uid)) if isinstance(raw.get(str(uid)), dict) else {}
+        avatars = entry.get("avatars") if isinstance(entry.get("avatars"), dict) else {}
+        avatars = dict(avatars)
+        for avatar_id, rank_ids in updates.items():
+            avatars[str(avatar_id)] = [int(value) for value in rank_ids]
+        raw[str(uid)] = {"updated": time.time(), "avatars": avatars}
+        try:
+            EX_RANK_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = EX_RANK_STATE_PATH.with_name(EX_RANK_STATE_PATH.name + ".tmp")
+            temp_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temp_path, EX_RANK_STATE_PATH)
+        except OSError as exc:
+            print(f"[ex-rank] sidecar write failed: {exc}")
+
+
+def _console_error_message(payload: Any, status: int, fallback: str) -> str:
+    if isinstance(payload, dict):
+        for key in ("message", "msg", "error"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return fallback or f"HTTP {status}"
+
+
+def player_console_login(base_url: str, uid: str, password: str) -> str:
+    status, body, _ = post_upstream(
+        f"{base_url}/player/login",
+        {
+            "identifier": uid,
+            "username": uid,
+            "uid": uid,
+            "password": password,
+            "remember": False,
+        },
+        timeout=30,
+    )
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise ValueError(_console_error_message(None, status, upstream_message(body)))
+    code = payload.get("retcode", payload.get("code")) if isinstance(payload, dict) else None
+    if not (200 <= status < 300) or (code is not None and int(code) != 0):
+        raise ValueError(_console_error_message(payload, status, upstream_message(body)))
+    data = payload.get("data") if isinstance(payload, dict) else None
+    token = data.get("token") if isinstance(data, dict) else None
+    if not token and isinstance(payload, dict):
+        token = payload.get("token")
+    if not token:
+        raise ValueError("玩家控制台登录没有返回会话 token")
+    return str(token)
+
+
+def player_console_exec(
+    base_url: str,
+    command: str,
+    uid: str,
+    password: str,
+    token: str | None = None,
+) -> str:
+    payload: dict[str, Any] = {"command": command, "username": uid, "uid": uid, "identifier": uid}
+    if token:
+        payload["token"] = token
+    else:
+        payload["password"] = password
+    auth_headers = {"Authorization": f"Bearer {token}"} if token else None
+    status, body, _ = post_upstream(f"{base_url}/player/exec", payload, timeout=30, headers=auth_headers)
+    try:
+        result = json.loads(body)
+    except json.JSONDecodeError:
+        result = None
+    code = result.get("retcode", result.get("code")) if isinstance(result, dict) else None
+    success = 200 <= status < 300 and (code is None or int(code) == 0)
+    if not success:
+        raise ValueError(_console_error_message(result, status, upstream_message(body)))
+    if isinstance(result, dict):
+        output = result.get("output")
+        if isinstance(output, str):
+            return output
+        data = result.get("data")
+        if isinstance(data, str):
+            return data
+    return ""
+
+
+def player_console_logout(base_url: str, token: str) -> None:
+    try:
+        post_upstream(
+            f"{base_url}/player/logout",
+            {"token": token},
+            timeout=10,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    except Exception:  # noqa: BLE001 - best-effort cleanup
+        pass
+
+
+def sync_ex_ranks_to_game(uid: str, password: str, base_url: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Apply EX rank on/off through March7thHoney's player console.
+
+    /sr-tools intentionally only imports the historical avatar fields and ignores
+    data.ex_rank_id_list. The console `/set <avatar> plus on|off` command is the
+    server's supported way to mutate the separate ExRankIds sidecar state.
+    """
+    definitions = ex_rank_definitions()
+    avatars = data.get("avatars")
+    result: dict[str, Any] = {"ok": True, "applied": [], "errors": [], "mode": ""}
+    if not definitions or not isinstance(avatars, dict):
+        return result
+
+    targets: dict[str, bool] = {}
+    for avatar_id, rank_ids in definitions.items():
+        entry = avatars.get(avatar_id)
+        if not isinstance(entry, dict):
+            continue
+        raw_ids = entry.get("data", {}).get("ex_rank_id_list") if isinstance(entry.get("data"), dict) else None
+        allowed = set(rank_ids)
+        enabled = False
+        if isinstance(raw_ids, (list, tuple)):
+            for value in raw_ids:
+                try:
+                    if int(value) in allowed:
+                        enabled = True
+                        break
+                except (TypeError, ValueError):
+                    continue
+        targets[avatar_id] = enabled
+    if not targets:
+        return result
+
+    token: str | None = None
+    login_error: str | None = None
+    try:
+        token = player_console_login(base_url, uid, password)
+        result["mode"] = "console-token"
+    except Exception as exc:  # noqa: BLE001 - fall back to legacy player/exec credentials
+        login_error = str(exc)
+
+    updates: dict[str, list[int]] = {}
+    for avatar_id, enabled in targets.items():
+        command = f"/set {avatar_id} plus {'on' if enabled else 'off'}"
+        try:
+            player_console_exec(base_url, command, uid, password, token=token)
+            result["applied"].append(avatar_id)
+            updates[avatar_id] = list(definitions[avatar_id]) if enabled else []
+        except Exception as exc:  # noqa: BLE001
+            detail = str(exc)
+            if token is None and login_error:
+                detail = f"{login_error}; {detail}"
+            result["errors"].append(f"{avatar_id}: {detail[:300]}")
+            result["ok"] = False
+
+    if token:
+        player_console_logout(base_url, token)
+        result["mode"] = "console-token"
+    elif not login_error:
+        result["mode"] = "console-password"
+    else:
+        result["mode"] = "console-password-fallback"
+
+    if updates:
+        save_ex_rank_sidecar(uid, updates)
+    return result
 
 
 def reload_freesr_and_save(uid: str, password: str, base_url: str) -> dict[str, Any]:
@@ -741,7 +1107,10 @@ def reload_freesr_and_save(uid: str, password: str, base_url: str) -> dict[str, 
     if not isinstance(data, dict) or "avatars" not in data:
         return {"path": str(target), "updated": False, "error": "重读游戏存档失败：存档格式不符合预期"}
     fix_info = normalize_pulled_data(data)
-    if fix_info["trailblazer_fix"].get("applied"):
+    changed = bool(fix_info["trailblazer_fix"].get("applied"))
+    if inject_ex_rank_state(data, uid):
+        changed = True
+    if changed:
         body = json.dumps(data, ensure_ascii=False)
     return save_freesr_file(body)
 
@@ -946,7 +1315,9 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         fix_info = normalize_pulled_data(data)
-        changed = fix_info["trailblazer_fix"].get("applied")
+        changed = bool(fix_info["trailblazer_fix"].get("applied"))
+        if inject_ex_rank_state(data, uid):
+            changed = True
         stored_body = json.dumps(data, ensure_ascii=False) if changed else body
         response: dict[str, Any] = {
             "ok": True,
@@ -996,12 +1367,24 @@ class Handler(BaseHTTPRequestHandler):
         if "error" in success_text.lower() and "success" not in success_text.lower():
             self.send_json(502, {"ok": False, "error": friendly_error(success_text, status), "detail": success_text})
             return
+        ex_sync: dict[str, Any]
+        try:
+            ex_sync = sync_ex_ranks_to_game(uid, password, base_url, data)
+        except Exception as exc:  # noqa: BLE001 - the main save sync already succeeded
+            print(f"[ex-rank] sync failed for uid {uid}: {exc}")
+            ex_sync = {
+                "ok": False,
+                "applied": [],
+                "errors": [f"奇缘星魂同步异常：{exc}"],
+                "mode": "",
+            }
         freesr_file = reload_freesr_and_save(uid, password, base_url)
         self.send_json(200, {
             "ok": True,
             "message": success_text,
             "upstream_status": status,
             "freesr_file": freesr_file,
+            "ex_sync": ex_sync,
         })
 
 

@@ -17,6 +17,7 @@
     relicMainAffixes: 'relic-main-affixes.json',
     relicSubAffixes: 'relic-sub-affixes.json',
     relicSets: 'relic-sets.json',
+    exRanks: 'ex-ranks.json',
   };
 
   const svg = inner =>
@@ -333,6 +334,9 @@
       },
       eidolons() {
         return core.eidolonsFor(this.catalog, this.activeEntry);
+      },
+      exRanks() {
+        return core.exRanksFor(this.catalog, this.activeEntry);
       },
       lightconeDescHtml() {
         if (!this.activeLightcone || !this.activeLightconeMeta) return '';
@@ -768,6 +772,23 @@
       setRank(rank) {
         if (!this.activeEntry) return;
         this.activeEntry.data.rank = core.clamp(rank, 0, 6, 0);
+      },
+      toggleExRank(exRank) {
+        if (!this.activeEntry || !exRank) return;
+        const id = Number(exRank.id);
+        const current = Array.isArray(this.activeEntry.data.ex_rank_id_list)
+          ? this.activeEntry.data.ex_rank_id_list.map(Number)
+          : [];
+        const enabled = current.includes(id);
+        const next = enabled ? current.filter(value => value !== id) : [...current, id];
+        if (next.length) this.activeEntry.data.ex_rank_id_list = next;
+        else delete this.activeEntry.data.ex_rank_id_list;
+        this.toast(
+          enabled
+            ? `已取消奇缘星魂「${exRank.name || exRank.nameHtml || ''}」`
+            : `已启用奇缘星魂「${exRank.name || exRank.nameHtml || ''}」`,
+          'success'
+        );
       },
       setTraceLevel(item, raw) {
         if (!this.activeEntry) return;
@@ -1248,7 +1269,20 @@
             else if (freesrInfo.updated) toastMessage += ' 已回写 freesr-data.json。';
             else if (freesrInfo.up_to_date) toastMessage += ' freesr-data.json 已是最新。';
           }
-          this.toast(toastMessage, freesrInfo && freesrInfo.error ? 'error' : 'success');
+          const exSync = result.ex_sync || null;
+          let exSyncFailed = false;
+          if (exSync) {
+            if (Array.isArray(exSync.errors) && exSync.errors.length) {
+              exSyncFailed = true;
+              toastMessage += ` 奇缘星魂同步失败：${exSync.errors[0]}`;
+            } else if (Array.isArray(exSync.applied) && exSync.applied.length) {
+              toastMessage += ` 奇缘星魂已同步 ${exSync.applied.length} 名角色。`;
+            }
+          }
+          this.toast(
+            toastMessage,
+            (freesrInfo && freesrInfo.error) || exSyncFailed ? 'error' : 'success'
+          );
         } catch (error) {
           this.sync.error = error.message || String(error);
           this.sync.busy = false;

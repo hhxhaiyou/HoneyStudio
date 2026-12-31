@@ -531,6 +531,45 @@
                   {{ n - 1 }}
                 </button>
               </div>
+              <div v-if="exRanks.length" class="ex-eidolon-section">
+                <article
+                  v-for="ex in exRanks"
+                  :key="ex.id"
+                  class="ex-eidolon-card"
+                  :class="{ enabled: ex.enabled }"
+                >
+                  <div class="ex-eidolon-media">
+                    <video
+                      v-if="ex.video"
+                      :src="ex.video"
+                      :poster="ex.poster"
+                      autoplay
+                      loop
+                      muted
+                      playsinline
+                      preload="metadata"
+                    ></video>
+                    <span class="ex-eidolon-tag">EX {{ ex.rank }}</span>
+                    <span class="ex-eidolon-mark">
+                      <app-img :src="ex.icon" alt=""></app-img>
+                    </span>
+                  </div>
+                  <div class="ex-eidolon-copy">
+                    <small>奇缘星魂 · EX</small>
+                    <h3 v-html="ex.nameHtml"></h3>
+                    <span class="rich-text small" v-html="ex.descHtml"></span>
+                    <button
+                      type="button"
+                      class="ex-eidolon-toggle"
+                      :class="{ enabled: ex.enabled }"
+                      @click="toggleExRank(ex)"
+                    >
+                      <span class="ico" v-html="ex.enabled ? icons.check : icons.sparkles"></span>
+                      {{ ex.enabled ? '取消奇缘星魂' : '启用奇缘星魂' }}
+                    </button>
+                  </div>
+                </article>
+              </div>
               <div class="eidolon-list">
                 <button
                   v-for="rank in eidolons"
@@ -556,7 +595,7 @@
               </div>
               <div class="panel-note">
                 <span class="ico" v-html="icons.info"></span>
-                <span>点击星魂卡片会把角色激活到该阶，并同时包含前面的所有星魂。</span>
+                <span>点击星魂卡片会把角色激活到该阶，并同时包含前面的所有星魂。奇缘星魂独立于 1–6 魂，启用后会写入存档并随配装同步到游戏。</span>
               </div>
             </div>
 

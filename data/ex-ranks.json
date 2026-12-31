@@ -1,0 +1,57 @@
+{
+  "1204": [
+    {
+      "id": 120401,
+      "rank": 1,
+      "name": "万钧入盏，风静灯明",
+      "desc": "【神君】攻击段数上限提高<unbreak>#6[i]</unbreak>层，【神君】攻击段数达到上限时立即行动。战斗开始及【神君】每行动<unbreak>#1[i]</unbreak>次后，【神君】获得强化，景元造成的伤害提高<unbreak>#2[i]%</unbreak>，施放战技/终结技时额外增加<unbreak>#3[i]</unbreak>/<unbreak>#4[i]</unbreak>段【神君】攻击段数，持续<unbreak>#5[i]</unbreak>回合。",
+      "params": [
+        1.0,
+        2.4,
+        6.0,
+        12.0,
+        4.0,
+        20.0
+      ],
+      "icon": "/assets/exrank/1204-icon.webp",
+      "poster": "/assets/exrank/1204-poster.webp",
+      "video": "/assets/exrank/1204-loop.mp4"
+    }
+  ],
+  "1213": [
+    {
+      "id": 121301,
+      "rank": 1,
+      "name": "沧溟间，月落潮平",
+      "desc": "逆鳞上限增加<unbreak>#5[i]</unbreak>个。我方每消耗<unbreak>#1[i]</unbreak>个战技点，丹恒•饮月发动<u>追加攻击</u>，使自身造成的伤害提高<unbreak>#4[i]%</unbreak>，持续3回合。随后施放6段攻击对敌方全体造成等同于丹恒•饮月<unbreak>#2[i]%</unbreak>攻击力的虚数属性伤害，使自身获得<unbreak>#3[i]</unbreak>个逆鳞。本次<u>追加攻击</u>造成伤害时，被视为造成了普攻伤害。",
+      "params": [
+        5.0,
+        5.0,
+        1.0,
+        2.4,
+        1.0,
+        3.0
+      ],
+      "icon": "/assets/exrank/1213-icon.webp",
+      "poster": "/assets/exrank/1213-poster.webp",
+      "video": "/assets/exrank/1213-loop.mp4"
+    }
+  ],
+  "1308": [
+    {
+      "id": 130801,
+      "rank": 1,
+      "name": "虚隙一顾…枯骨眠霜",
+      "desc": "队友攻击带有【集真赤】的敌方目标后，黄泉发动<u>追加攻击</u>，对敌方全体造成等同于黄泉<unbreak>#1[i]%</unbreak>攻击力的雷属性伤害，随后造成6次伤害，每次伤害对敌方随机单体造成等同于黄泉<unbreak>#4[i]%</unbreak>攻击力的雷属性伤害，获得<unbreak>#2[i]</unbreak>点残梦并为【集真赤】最多的敌方目标附上<unbreak>#2[i]</unbreak>层【集真赤】。本次<u>追加攻击</u>造成伤害时，被视为造成了终结技伤害。\\n该效果每回合最多触发<unbreak>#3[i]</unbreak>次。黄泉回合开始时重置可触发次数。行迹【奈落】对本次<u>追加攻击</u>也会生效。",
+      "params": [
+        3.0,
+        1.0,
+        1.0,
+        0.8
+      ],
+      "icon": "/assets/exrank/1308-icon.webp",
+      "poster": "/assets/exrank/1308-poster.webp",
+      "video": "/assets/exrank/1308-loop.mp4"
+    }
+  ]
+}

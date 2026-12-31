@@ -2370,6 +2370,172 @@ input[type="range"].range::-moz-range-thumb {
   box-shadow: 0 0 0 4px rgba(232, 202, 145, 0.08), 0 0 22px rgba(232, 202, 145, 0.17);
 }
 
+/* ── 奇缘星魂（EX 星魂） ── */
+
+.ex-eidolon-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ex-eidolon-card {
+  display: grid;
+  grid-template-columns: minmax(0, 270px) minmax(0, 1fr);
+  gap: 18px;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(200, 121, 255, 0.24);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(126, 68, 180, 0.24), transparent 46%),
+    linear-gradient(150deg, rgba(26, 18, 43, 0.8), rgba(8, 12, 22, 0.82));
+  opacity: 0.82;
+  transition: opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ex-eidolon-card.enabled {
+  opacity: 1;
+  border-color: rgba(200, 121, 255, 0.62);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.24), inset 0 0 0 1px rgba(200, 121, 255, 0.08);
+}
+
+.ex-eidolon-media {
+  position: relative;
+  min-height: 150px;
+  overflow: hidden;
+  border: 1px solid rgba(200, 121, 255, 0.18);
+  border-radius: 14px;
+  background: #090c16;
+  aspect-ratio: 16 / 9;
+}
+
+.ex-eidolon-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ex-eidolon-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 6, 13, 0.04) 35%, rgba(4, 6, 13, 0.62) 100%);
+}
+
+.ex-eidolon-tag {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  left: 10px;
+  padding: 4px 8px;
+  border: 1px solid rgba(220, 165, 255, 0.48);
+  border-radius: 999px;
+  background: rgba(28, 14, 44, 0.76);
+  color: #e3b6ff;
+  font-family: "Segoe UI", var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.ex-eidolon-mark {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  bottom: 12px;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border: 1px solid rgba(214, 148, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(16, 8, 26, 0.8);
+  box-shadow: 0 0 0 4px rgba(200, 121, 255, 0.08), 0 8px 18px rgba(0, 0, 0, 0.3);
+}
+
+.ex-eidolon-mark .app-img {
+  width: 100%;
+  height: 100%;
+}
+
+.ex-eidolon-mark .app-img > img {
+  object-fit: contain;
+  padding: 3px;
+}
+
+.ex-eidolon-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  padding: 3px 3px 3px 0;
+}
+
+.ex-eidolon-copy small {
+  color: #cb8cf5;
+  font-family: "Segoe UI", var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  opacity: 0.9;
+}
+
+.ex-eidolon-copy h3 {
+  margin: 0;
+  color: #f0e7f8;
+  font-family: var(--display-font);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ex-eidolon-copy .rich-text {
+  color: #c9c4d8;
+  line-height: 1.75;
+}
+
+.ex-eidolon-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  padding: 8px 15px;
+  border: 1px solid rgba(200, 121, 255, 0.42);
+  border-radius: 999px;
+  background: rgba(60, 30, 86, 0.62);
+  color: #e2bcff;
+  font-size: 12px;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.ex-eidolon-toggle:hover {
+  border-color: rgba(226, 188, 255, 0.78);
+  background: rgba(80, 42, 112, 0.8);
+  transform: translateY(-1px);
+}
+
+.ex-eidolon-toggle.enabled {
+  border-color: rgba(241, 213, 176, 0.55);
+  background: rgba(232, 202, 145, 0.12);
+  color: var(--gold-bright);
+}
+
+.ex-eidolon-toggle .ico {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 760px) {
+  .ex-eidolon-card {
+    grid-template-columns: 1fr;
+  }
+
+  .ex-eidolon-media {
+    aspect-ratio: 16 / 7;
+  }
+}
+
 .eidolon-list {
   display: flex;
   flex-direction: column;

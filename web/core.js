@@ -147,6 +147,7 @@
     catalog.lightcones = raw.lightcones || {};
     catalog.paths = raw.paths || {};
     catalog.elements = raw.elements || {};
+    catalog.exRanks = raw.exRanks || {};
     catalog.statProperties = raw.statProperties || raw.stat_properties || {};
     catalog.relicMainAffixes = raw.relicMainAffixes || {};
     catalog.relicSubAffixes = raw.relicSubAffixes || {};
@@ -372,6 +373,14 @@
         if (Number.isFinite(number) && number > 0) skills[String(id)] = number;
       }
       entry.data.skills = skills;
+      if (Array.isArray(entry.data.ex_rank_id_list)) {
+        const allowedEx = new Set(exRankListFor(catalog, avatarId).map(item => Number(item.id)));
+        if (allowedEx.size) {
+          const exIds = [...new Set(entry.data.ex_rank_id_list.map(Number).filter(id => allowedEx.has(id)))];
+          if (exIds.length) entry.data.ex_rank_id_list = exIds;
+          else delete entry.data.ex_rank_id_list;
+        }
+      }
       cleanAvatars[String(avatarId)] = entry;
     }
     db.avatars = cleanAvatars;
@@ -726,6 +735,33 @@
     }));
   }
 
+  function exRankListFor(catalog, avatarId) {
+    const table = (catalog && catalog.exRanks) || {};
+    const list = table[String(avatarId)];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function exRankIdsFor(catalog, entry) {
+    const allowed = new Set(exRankListFor(catalog, entry && entry.avatar_id).map(item => Number(item.id)));
+    const raw = entry && entry.data && Array.isArray(entry.data.ex_rank_id_list) ? entry.data.ex_rank_id_list : [];
+    return [...new Set(raw.map(Number).filter(id => allowed.has(id)))];
+  }
+
+  /**
+   * 奇缘星魂（参考站的 EX 星魂）：独立于 1-6 魂，启用时写入
+   * data.ex_rank_id_list，随 freesr-data.json 一起同步到游戏。
+   */
+  function exRanksFor(catalog, entry) {
+    if (!entry) return [];
+    const enabled = new Set(exRankIdsFor(catalog, entry));
+    return exRankListFor(catalog, entry.avatar_id).map(rank => ({
+      ...rank,
+      nameHtml: formatGameText(textOf(catalog, rank.name), rank.params || []),
+      descHtml: formatGameText(textOf(catalog, rank.desc), rank.params || []),
+      enabled: enabled.has(Number(rank.id)),
+    }));
+  }
+
   function buildExportData(catalog, db) {
     const out = deepClone(db);
     delete out.battleConfig;
@@ -754,6 +790,11 @@
         if (level > 0) nextSkills[String(sid)] = level;
       }
       entry.data.skills = nextSkills;
+      if (exRankListFor(catalog, id).length) {
+        const allowedEx = new Set(exRankListFor(catalog, id).map(item => Number(item.id)));
+        const rawEx = Array.isArray(entry.data.ex_rank_id_list) ? entry.data.ex_rank_id_list : [];
+        entry.data.ex_rank_id_list = [...new Set(rawEx.map(Number).filter(v => allowedEx.has(v)))];
+      }
       if (entry.enhanced_id === null || entry.enhanced_id === undefined || entry.enhanced_id === 0) {
         delete entry.enhanced_id;
       }
@@ -853,6 +894,9 @@
     calcStatsFor,
     traceGroups,
     eidolonsFor,
+    exRankListFor,
+    exRankIdsFor,
+    exRanksFor,
     buildExportData,
   };
 
